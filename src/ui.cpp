@@ -4,6 +4,9 @@
 #include "ImGuiDatePicker.hpp"
 #include "implot.h"
 #include <algorithm>
+#include <cmath>
+
+#include "imgui_internal.h"
 
 namespace {
     enum EntryColumn : ImGuiID {
@@ -141,30 +144,38 @@ void Ui::drawEntryTable(const std::vector<Entry> &entries){
 void Ui::drawTracker() {
     ImGui::Begin("Tracker");
 
-    const bool running = app.isTimerRunning();
+    if (!app.isTimerRunning()) {
+        if (ImGui::Button("Start Timer", ImVec2(-FLT_MIN, 0)))
+            app.startEntry();
+        ImGui::End();
+        return;
+    }
 
-    ImGui::BeginDisabled(running);
-    if (ImGui::Button("Start Timer"))
-        app.startEntry();
+    const bool paused = app.isTimerPaused();
+    drawTimerDial(std::chrono::floor<std::chrono::seconds>(app.studyElapsed()),
+                  std::chrono::floor<std::chrono::seconds>(app.breakElapsed()),
+                  paused);
+
+    const auto& subjects = app.getActivePeriod().subjects;
+    if (std::ranges::find(subjects, subjectBuff) == subjects.end())
+        subjectBuff = subjects.empty() ? "" : subjects.front();
+
+    // pause/resume and stop share the space
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ImGui::Button(paused ? "Resume" : "Pause", ImVec2(half, 0))) {
+        if (paused) app.resumeEntry(); else app.pauseEntry();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(subjectBuff.empty());
+    if (ImGui::Button("Stop", ImVec2(half, 0))) {
+        app.endEntry(noteBuff, subjectBuff);
+        noteBuff.clear();
+    }
     ImGui::EndDisabled();
 
-    if (running) {
-        const auto& subjects = app.getActivePeriod().subjects;
-
-        if (std::ranges::find(subjects, subjectBuff) == subjects.end())
-            subjectBuff = subjects.empty() ? "" : subjects.front();
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(subjectBuff.empty());
-        if (ImGui::Button("Stop Timer")) {
-            app.endEntry(noteBuff, subjectBuff);
-            noteBuff.clear();
-        }
-        ImGui::EndDisabled();
-
-        drawSubjectCombo("##trackerSubject", subjects, subjectBuff);
-        ImGui::InputText("Note", &noteBuff);
-    }
+    drawSubjectCombo("##trackerSubject", subjects, subjectBuff);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##note", "Note", &noteBuff);
 
     ImGui::End();
 }
@@ -475,6 +486,73 @@ void Ui::drawDeletePeriodPopup() {
         }
         ImGui::EndPopup();
     }
+}
+
+
+void Ui::drawTimerDial(const std::chrono::seconds study, const std::chrono::seconds pause, const bool paused) {
+    const float avail  = ImGui::GetContentRegionAvail().x;
+    const float size   = std::max(80.0f, std::min(avail, 220.0f));
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (avail - size) * 0.5f));
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(size, size));
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 c(p0.x + size * 0.5f, p0.y + size * 0.5f);
+    const float radius = size * 0.5f - 2.0f;
+
+    const ImU32 colTrack  = ImGui::GetColorU32(ImGuiCol_FrameBg);
+    const ImU32 colTick   = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 colAccent = ImGui::GetColorU32(paused ? ImGuiCol_TextDisabled : ImGuiCol_CheckMark);
+    const ImU32 colText   = ImGui::GetColorU32(ImGuiCol_Text);
+
+    constexpr float top = -IM_PI * 0.5f;
+    const auto onCircle = [&](float angle, float r) {
+        return ImVec2(c.x + std::cos(angle) * r, c.y + std::sin(angle) * r);
+    };
+
+    const float ring  = radius * 0.07f;
+    const float rRing = radius - ring * 0.5f;
+
+    // --- track ---
+    dl->AddCircle(c, rRing, colTrack, 96, ring);
+
+    // --- 60 half lines, every 5th longer ---
+    const float tickOuter = radius - ring - radius * 0.04f;
+    for (int i = 0; i < 60; ++i) {
+        const float a     = top + i / 60.0f * 2.0f * IM_PI;
+        const bool  major = i % 5 == 0;
+        const float len   = major ? radius * 0.09f : radius * 0.04f;
+        dl->AddLine(onCircle(a, tickOuter - len), onCircle(a, tickOuter), colTick, major ? 2.0f : 1.0f);
+    }
+
+    const long long secs = study.count();
+    const float frac = static_cast<float>(secs % 3600) / 3600.0f;
+    if (frac > 0.0f) {
+        const float end = top + frac * 2.0f * IM_PI;
+        dl->PathArcTo(c, rRing, top, end, std::max(8, static_cast<int>(96 * frac)));
+        dl->PathStroke(colAccent, ImDrawFlags_None, ring);
+        dl->AddCircleFilled(onCircle(top, rRing), ring * 0.5f, colAccent);
+        dl->AddCircleFilled(onCircle(end, rRing), ring * 0.5f, colAccent);
+    }
+
+    if (!paused) {
+        const float a = top + static_cast<float>(secs % 60) / 60.0f * 2.0f * IM_PI;
+        dl->AddCircleFilled(onCircle(a, tickOuter - radius * 0.14f), radius * 0.025f, colAccent);
+    }
+
+    // --- text in the middle ---
+    ImFont* font = ImGui::GetFont();
+    const std::string big = formatDuration(std::chrono::floor<std::chrono::minutes>(study));
+    const float bigSize   = radius * 0.36f;
+    const ImVec2 bigDim   = font->CalcTextSizeA(bigSize, FLT_MAX, 0.0f, big.c_str());
+    dl->AddText(font, bigSize, ImVec2(c.x - bigDim.x * 0.5f, c.y - bigDim.y * 0.6f), colText, big.c_str());
+
+    const std::string small = paused
+        ? "paused · " + formatDuration(std::chrono::floor<std::chrono::minutes>(pause))
+        : "studying";
+    const float smallSize = ImGui::GetFontSize();
+    const ImVec2 smallDim = font->CalcTextSizeA(smallSize, FLT_MAX, 0.0f, small.c_str());
+    dl->AddText(font, smallSize, ImVec2(c.x - smallDim.x * 0.5f, c.y + bigDim.y * 0.45f), colTick, small.c_str());
 }
 
 [[nodiscard]] std::string Ui::formatDuration(const std::chrono::minutes d) const{

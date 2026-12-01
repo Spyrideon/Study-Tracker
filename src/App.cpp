@@ -67,20 +67,52 @@ bool App::startEntry() {
     if (openEntry) return false;
     openEntry.emplace();
     openEntry->start = std::chrono::system_clock::now();
+    pauseStart.reset();
+    pausedTotal = {};
     return true;
 }
+
+bool App::pauseEntry() {
+    if (!openEntry || pauseStart) return false;
+    pauseStart = std::chrono::system_clock::now();
+    return true;
+}
+
+bool App::resumeEntry() {
+    if (!openEntry || !pauseStart) return false;
+    pausedTotal += std::chrono::system_clock::now() - *pauseStart;
+    pauseStart.reset();
+    return true;
+}
+
+bool App::isTimerPaused() const { return pauseStart.has_value(); }
+
+std::chrono::system_clock::duration App::breakElapsed() const {
+    if (!openEntry) return {};
+    auto total = pausedTotal;
+    if (pauseStart) total += std::chrono::system_clock::now() - *pauseStart;
+    return total;
+}
+
+std::chrono::system_clock::duration App::studyElapsed() const {
+    if (!openEntry) return {};
+    return std::chrono::system_clock::now() - openEntry->start - breakElapsed();
+}
+
 bool App::endEntry(const std::string &note, const std::string &subject) {
     if (!openEntry) return false;
-    const auto now = std::chrono::system_clock::now();
-    openEntry->duration =
-        std::chrono::duration_cast<std::chrono::minutes>(now - openEntry->start);
+    resumeEntry();
+    openEntry->duration      = std::chrono::floor<std::chrono::minutes>(studyElapsed());
+    openEntry->breakDuration = std::chrono::floor<std::chrono::minutes>(pausedTotal);
     openEntry->note = note;
     openEntry->subject = subject;
     entryStore.addEntry(*openEntry);
     openEntry.reset();
+    pausedTotal = {};
     saveEntryStore();
     return true;
 }
+
 bool App::isTimerRunning() const{
     return openEntry.has_value();
 }

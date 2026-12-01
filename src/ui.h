@@ -47,6 +47,7 @@ private:
     void drawPeriodCombo();
     void drawSubjectCombo(const char* id, const std::vector<std::string>& subjects, std::string& selection);
     void drawDeletePeriodPopup();
+    void drawTimerDial(std::chrono::seconds study, std::chrono::seconds pause, bool paused);
 
     [[nodiscard]] std::string formatDuration(std::chrono::minutes d) const;
 };

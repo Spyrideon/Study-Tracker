@@ -40,6 +40,12 @@ public:
     bool swapActivePeriod(int id);
     bool deletePeriod(int id);
 
+    bool pauseEntry();
+    bool resumeEntry();
+    [[nodiscard]] bool isTimerPaused() const;
+    [[nodiscard]] std::chrono::system_clock::duration studyElapsed() const;
+    [[nodiscard]] std::chrono::system_clock::duration breakElapsed() const;
+
 private:
     PeriodStore periodStore;
     Settings settings;
@@ -48,6 +54,9 @@ private:
     std::optional<Entry> openEntry;
 
     [[nodiscard]] std::string entriesPathFor(int id) const;
+
+    std::optional<std::chrono::system_clock::time_point> pauseStart;
+    std::chrono::system_clock::duration pausedTotal{};
 };
 
 
