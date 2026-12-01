@@ -1,10 +1,11 @@
+
 # Study Tracker
 # Introduction
 This is a personal project, which originated during my exam period.\
 I wanted to track the times I spent studying on different subjects but could not find software that was both free to use and seemingly fit for my purpose and preferences.
 
  
-<img width="1281" height="689" alt="StudyTracker-Screenshot" src="https://github.com/user-attachments/assets/2edb6831-c08e-478d-9f70-8a1468e01eea"/>
+<img width="1283" height="693" alt="StudyTracker-Screenshot" src="https://github.com/user-attachments/assets/9b98749e-eaa5-4a14-9304-65a94ce0bf77" />
 Screenshot of the running tracker
 
 # Goal
